@@ -26,6 +26,8 @@ public class CommandRegistrar {
     @ApiStatus.Internal
     public void registerClass(@Nullable Object instance,
                               @NotNull Class<?> clazz) {
+        blade.platform().checkRegistrationThread();
+
         try {
             int n = 0;
 
@@ -61,6 +63,8 @@ public class CommandRegistrar {
     @ApiStatus.Internal
     public void unregisterClass(@Nullable Object instance,
                                 @NotNull Class<?> clazz) {
+        blade.platform().checkRegistrationThread();
+
         try {
             int n = 0;
 
@@ -89,6 +93,7 @@ public class CommandRegistrar {
     @ApiStatus.Internal
     public void registerMethod(@Nullable Object instance,
                                @NotNull Method method) {
+        blade.platform().checkRegistrationThread();
         doRegisterMethod(instance, method);
     }
 
@@ -141,6 +146,8 @@ public class CommandRegistrar {
     @ApiStatus.Internal
     public void unregisterMethod(@Nullable Object instance,
                                  @NotNull Method method) {
+        blade.platform().checkRegistrationThread();
+
         Command command = mustGetAnnotation(method, Command.class);
 
         String[] labels = command.value();
@@ -162,6 +169,8 @@ public class CommandRegistrar {
 
     @ApiStatus.Internal
     public void unregisterLabel(@NotNull String label) {
+        blade.platform().checkRegistrationThread();
+
         List<Runnable> calls = new ArrayList<>();
 
         for (BladeCommand command : blade.commands()) {

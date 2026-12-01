@@ -56,6 +56,14 @@ public interface BladePlatform<Plugin, Server> {
     }
 
     /**
+     * Checks that commands can be registered or unregistered from the current thread.
+     *
+     * @throws IllegalStateException if the platform doesn't allow command changes from the current thread
+     */
+    default void checkRegistrationThread() {
+    }
+
+    /**
      * Converts the given type to a fancy, human-readable name for sender types.
      *
      * @param type   the type to convert

@@ -114,6 +114,18 @@ public class BladeBukkitPlatform implements BladePlatform<Plugin, Server> {
     }
 
     @Override
+    public void checkRegistrationThread() {
+        // The command map and Paper's Brigadier tree aren't thread-safe, so changing them
+        // off the server thread races with the server and fails unpredictably.
+        if (!Bukkit.isPrimaryThread()) {
+            throw new IllegalStateException(
+                "Commands must be registered and unregistered on the server thread, not on `"
+                    + Thread.currentThread().getName() + "`."
+            );
+        }
+    }
+
+    @Override
     public @NotNull String convertSenderTypeToName(@NotNull Class<?> type, boolean plural) {
         if (ConsoleCommandSender.class.isAssignableFrom(type)) {
             return "console";

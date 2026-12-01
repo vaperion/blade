@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "io.github.vaperion.blade"
-version = "1.1.9"
+version = "1.1.10"
 
 subprojects {
     apply(plugin = "io.freefair.lombok")
