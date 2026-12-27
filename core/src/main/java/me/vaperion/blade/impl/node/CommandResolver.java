@@ -83,6 +83,25 @@ public final class CommandResolver {
     }
 
     /**
+     * Resolves the label one level above the given subcommand label.
+     * <p>
+     * This is the same node that an unknown subcommand under that parent resolves to.
+     *
+     * @param label the full command label
+     * @return the resolved parent node, or {@code null} if the label is a root command
+     */
+    @Nullable
+    public ResolvedCommand resolveParent(@NotNull String label) {
+        int parentLabelEnd = label.lastIndexOf(' ');
+
+        if (parentLabelEnd < 0) {
+            return null;
+        }
+
+        return resolve(label.substring(0, parentLabelEnd));
+    }
+
+    /**
      * Attempts to find an exact command match.
      *
      * @param input the normalized input string

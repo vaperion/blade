@@ -29,6 +29,7 @@ import me.vaperion.blade.velocity.BladeVelocityPlatform;
 import me.vaperion.blade.velocity.context.VelocitySender;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -85,6 +86,14 @@ public class VelocityContainer implements RawCommand, Container {
             commandLine
         );
 
+        execute(sender, label, args, commandLine, node);
+    }
+
+    private void execute(@NotNull CommandSource sender,
+                         @NotNull String label,
+                         @NotNull String[] args,
+                         @NotNull String commandLine,
+                         @Nullable ResolvedCommand node) {
         BladeMessages messages = blade.configuration().messages();
 
         if (node == null) {
@@ -119,7 +128,21 @@ public class VelocityContainer implements RawCommand, Container {
         BladeCommand command = Objects.requireNonNull(node.command());
 
         if (!node.hasPermission(context)) {
-            sender.sendMessage(messages.permissionMessage(command));
+            if (!command.hidden()) {
+                sender.sendMessage(messages.permissionMessage(command));
+                return;
+            }
+
+            ResolvedCommand parent = blade.nodeResolver().resolveParent(context.label());
+
+            if (parent == null) {
+                sender.sendMessage(messages.unknownCommand());
+                return;
+            }
+
+            // Any reply of its own would reveal the hidden subcommand, so run the parent
+            // instead, just like for a subcommand that doesn't exist.
+            execute(sender, label, args, commandLine, parent);
             return;
         }
 

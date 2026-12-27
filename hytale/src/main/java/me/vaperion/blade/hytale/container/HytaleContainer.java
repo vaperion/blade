@@ -69,6 +69,13 @@ public final class HytaleContainer extends AbstractCommand implements Container 
             commandLine
         );
 
+        return execute(sender, commandLine, node);
+    }
+
+    @NotNull
+    private CompletableFuture<Void> execute(@NotNull CommandSender sender,
+                                            @NotNull String commandLine,
+                                            @Nullable ResolvedCommand node) {
         if (node == null) {
             sender.sendMessage(
                 raw("Command not found! " + commandLine)
@@ -113,9 +120,25 @@ public final class HytaleContainer extends AbstractCommand implements Container 
         BladeCommand command = Objects.requireNonNull(node.command());
 
         if (!node.hasPermission(context)) {
-            context.sender().sendMessage(blade.configuration().messages().permissionMessage(command));
+            if (!command.hidden()) {
+                context.sender().sendMessage(blade.configuration().messages().permissionMessage(command));
 
-            return VOID_FUTURE;
+                return VOID_FUTURE;
+            }
+
+            ResolvedCommand parent = blade.nodeResolver().resolveParent(label);
+
+            if (parent == null) {
+                sender.sendMessage(
+                    raw("Command not found! " + commandLine)
+                );
+
+                return VOID_FUTURE;
+            }
+
+            // Any reply of its own would reveal the hidden subcommand, so run the parent
+            // instead, just like for a subcommand that doesn't exist.
+            return execute(sender, commandLine, parent);
         }
 
         try {

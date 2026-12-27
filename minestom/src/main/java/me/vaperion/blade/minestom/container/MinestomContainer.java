@@ -31,6 +31,7 @@ import net.minestom.server.command.builder.suggestion.Suggestion;
 import net.minestom.server.command.builder.suggestion.SuggestionEntry;
 import net.minestom.server.utils.callback.CommandCallback;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -88,6 +89,12 @@ public final class MinestomContainer extends Command implements Container {
             commandLine
         );
 
+        execute(sender, commandLine, node);
+    }
+
+    private void execute(@NotNull CommandSender sender,
+                         @NotNull String commandLine,
+                         @Nullable ResolvedCommand node) {
         if (node == null) {
             runUnknownCommandCallback(sender, commandLine);
 
@@ -131,7 +138,21 @@ public final class MinestomContainer extends Command implements Container {
         BladeMessages messages = blade.configuration().messages();
 
         if (!node.hasPermission(context)) {
-            sender.sendMessage(messages.permissionMessage(command));
+            if (!command.hidden()) {
+                sender.sendMessage(messages.permissionMessage(command));
+                return;
+            }
+
+            ResolvedCommand parent = blade.nodeResolver().resolveParent(label);
+
+            if (parent == null) {
+                runUnknownCommandCallback(sender, commandLine);
+                return;
+            }
+
+            // Any reply of its own would reveal the hidden subcommand, so run the parent
+            // instead, just like for a subcommand that doesn't exist.
+            execute(sender, commandLine, parent);
             return;
         }
 

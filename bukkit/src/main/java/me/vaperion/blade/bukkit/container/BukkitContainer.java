@@ -26,12 +26,12 @@ import me.vaperion.blade.util.command.RichSuggestionsBuilder;
 import me.vaperion.blade.util.command.SimpleRichSuggestionsBuilder;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.SimpleCommandMap;
 import org.bukkit.plugin.SimplePluginManager;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Field;
 import java.util.*;
@@ -46,21 +46,9 @@ public final class BukkitContainer extends Command implements Container {
     private static final Field COMMAND_MAP, KNOWN_COMMANDS;
 
     private final String registrationQualifier;
-    private static final String UNKNOWN_COMMAND_MESSAGE;
 
     static {
         Field mapField = null, commandsField = null;
-        String unknownCommandMessage = ChatColor.WHITE + "Unknown command. Type \"/help\" for help.";
-
-        try {
-            Class<?> spigotConfigClass = Class.forName("org.spigotmc.SpigotConfig");
-            Field unknownCommandField = spigotConfigClass.getDeclaredField("unknownCommandMessage");
-
-            unknownCommandField.setAccessible(true);
-            unknownCommandMessage = ChatColor.WHITE + (String) unknownCommandField.get(null);
-        } catch (Throwable t) {
-            BladeLogger.DEFAULT.error(t, "Failed to grab SpigotConfig#unknownCommandMessage. Using default message instead.");
-        }
 
         try {
             mapField = SimplePluginManager.class.getDeclaredField("commandMap");
@@ -74,7 +62,6 @@ public final class BukkitContainer extends Command implements Container {
 
         COMMAND_MAP = mapField;
         KNOWN_COMMANDS = commandsField;
-        UNKNOWN_COMMAND_MESSAGE = unknownCommandMessage;
     }
 
     private final Blade blade;
@@ -198,8 +185,14 @@ public final class BukkitContainer extends Command implements Container {
             commandLine
         );
 
+        return execute(sender, commandLine, node);
+    }
+
+    private boolean execute(@NotNull CommandSender sender,
+                            @NotNull String commandLine,
+                            @Nullable ResolvedCommand node) {
         if (node == null) {
-            sender.sendMessage(UNKNOWN_COMMAND_MESSAGE);
+            wrap(sender).sendMessage(blade.configuration().messages().unknownCommand());
 
             if (blade.configuration().verbose()) {
                 blade.logger().info(
@@ -239,12 +232,21 @@ public final class BukkitContainer extends Command implements Container {
         BladeCommand command = Objects.requireNonNull(node.command());
 
         if (!node.hasPermission(context)) {
-            if (command.hidden()) {
-                sender.sendMessage(UNKNOWN_COMMAND_MESSAGE);
-            } else {
+            if (!command.hidden()) {
                 context.sender().sendMessage(blade.configuration().messages().permissionMessage(command));
+                return true;
             }
-            return true;
+
+            ResolvedCommand parent = blade.nodeResolver().resolveParent(label);
+
+            if (parent == null) {
+                context.sender().sendMessage(blade.configuration().messages().unknownCommand());
+                return true;
+            }
+
+            // Any reply of its own would reveal the hidden subcommand, so run the parent
+            // instead, just like for a subcommand that doesn't exist.
+            return execute(sender, commandLine, parent);
         }
 
         try {
@@ -504,7 +506,7 @@ public final class BukkitContainer extends Command implements Container {
             node.collectCommandsInto(allCommands));
 
         if (allCommands.isEmpty() && sendUnknownCommandMessage) {
-            sender.sendMessage(UNKNOWN_COMMAND_MESSAGE);
+            wrap(sender).sendMessage(blade.configuration().messages().unknownCommand());
             return;
         }
 
