@@ -1,6 +1,7 @@
 package me.vaperion.blade.bukkit.container;
 
 import lombok.Getter;
+import lombok.Setter;
 import me.vaperion.blade.Blade;
 import me.vaperion.blade.bukkit.BladeBukkitPlatform;
 import me.vaperion.blade.command.BladeCommand;
@@ -46,6 +47,9 @@ public final class BukkitContainer extends Command implements Container {
     private static final Field COMMAND_MAP, KNOWN_COMMANDS;
 
     private final String registrationQualifier;
+
+    @Setter
+    private Runnable unregisterBrigadier;
 
     static {
         Field mapField = null, commandsField = null;
@@ -128,11 +132,19 @@ public final class BukkitContainer extends Command implements Container {
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public void unregister() {
         try {
             SimplePluginManager simplePluginManager = (SimplePluginManager) Bukkit.getServer().getPluginManager();
             SimpleCommandMap simpleCommandMap = (SimpleCommandMap) COMMAND_MAP.get(simplePluginManager);
 
+            if (unregisterBrigadier != null) {
+                unregisterBrigadier.run();
+            }
+
+            Map<String, Command> knownCommands = (Map<String, Command>) KNOWN_COMMANDS.get(simpleCommandMap);
+            knownCommands.remove(getName(), this);
+            knownCommands.remove(registrationQualifier + ":" + getName(), this);
             this.unregister(simpleCommandMap);
         } catch (Throwable t) {
             blade.logger().error(t, "Failed to unregister command `" + getName() + "`.");

@@ -12,10 +12,9 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
-
-import static me.vaperion.blade.util.Preconditions.mustGetAnnotation;
 
 @SuppressWarnings("unused")
 @RequiredArgsConstructor
@@ -23,29 +22,54 @@ public class CommandRegistrar {
 
     private final Blade blade;
 
+    /**
+     * Registers instance commands as a batch, rolling back the batch on failure.
+     *
+     * @return only the commands added by this call
+     */
+    @NotNull
+    public List<BladeCommand> registerCommands(@NotNull Object... instances) {
+        blade.platform().checkRegistrationThread();
+
+        List<BladeCommand> added = new ArrayList<>();
+        try {
+            for (Object instance : instances) {
+                registerMethods(instance, instance.getClass(), added);
+            }
+
+            if (!added.isEmpty()) {
+                blade.platform().triggerBrigadierSync();
+            }
+            return Collections.unmodifiableList(added);
+        } catch (Throwable t) {
+            unregisterCommands(added);
+            throw t;
+        }
+    }
+
+    /**
+     * Removes the given commands without affecting overloads or later registrations.
+     */
+    public void unregisterCommands(@NotNull List<BladeCommand> commands) {
+        blade.platform().checkRegistrationThread();
+
+        boolean changed = false;
+        for (BladeCommand command : commands) {
+            changed |= unregisterCommand(command);
+        }
+
+        if (changed) {
+            blade.platform().triggerBrigadierSync();
+        }
+    }
+
     @ApiStatus.Internal
     public void registerClass(@Nullable Object instance,
                               @NotNull Class<?> clazz) {
         blade.platform().checkRegistrationThread();
 
         try {
-            int n = 0;
-
-            // getDeclaredMethods does not guarantee any particular order, so we sort
-            // to keep the registration order of overloads (same label, different
-            // parameters) deterministic across JVMs.
-            Method[] methods = clazz.getDeclaredMethods();
-            Arrays.sort(methods, Comparator.comparing(Method::toGenericString));
-
-            for (Method method : methods) {
-                if (!method.isAnnotationPresent(Command.class)) continue;
-                if ((instance == null) != Modifier.isStatic(method.getModifiers())) continue;
-
-                if (doRegisterMethod(instance, method)) {
-                    n++;
-                }
-            }
-
+            int n = registerMethods(instance, clazz, null);
             if (n > 0) {
                 blade.platform().triggerBrigadierSync();
 
@@ -58,6 +82,28 @@ public class CommandRegistrar {
             blade.logger().error(t, "An error occurred while registering %s commands in class %s",
                 instance == null ? "static" : "instance", clazz.getCanonicalName());
         }
+    }
+
+    private int registerMethods(@Nullable Object instance,
+                                @NotNull Class<?> clazz,
+                                @Nullable List<BladeCommand> added) {
+        // getDeclaredMethods does not guarantee any particular order, so we sort
+        // to keep the registration order of overloads (same label, different
+        // parameters) deterministic across JVMs.
+        Method[] methods = clazz.getDeclaredMethods();
+        Arrays.sort(methods, Comparator.comparing(Method::toGenericString));
+
+        int count = 0;
+        for (Method method : methods) {
+            if (!method.isAnnotationPresent(Command.class) || (instance == null) != Modifier.isStatic(method.getModifiers())) {
+                continue;
+            }
+
+            if (doRegisterMethod(instance, method, added)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     @ApiStatus.Internal
@@ -94,11 +140,12 @@ public class CommandRegistrar {
     public void registerMethod(@Nullable Object instance,
                                @NotNull Method method) {
         blade.platform().checkRegistrationThread();
-        doRegisterMethod(instance, method);
+        doRegisterMethod(instance, method, null);
     }
 
     private boolean doRegisterMethod(@Nullable Object instance,
-                                     @NotNull Method method) {
+                                     @NotNull Method method,
+                                     @Nullable List<BladeCommand> added) {
         // Method instances are re-created on every reflective lookup, so compare with equals.
         boolean alreadyRegistered = blade.commands().stream()
             .anyMatch(c -> c.instance() == instance && c.method().equals(method));
@@ -124,20 +171,26 @@ public class CommandRegistrar {
                 return false;
             }
         } catch (Throwable t) {
+            if (added != null) {
+                throw t;
+            }
             blade.logger().error(t, "Skipped command `%s`: registration predicate threw an exception.",
                 cmd.mainLabel());
 
             return false;
         }
 
+        if (added != null) {
+            added.add(cmd);
+        }
         blade.commands().add(cmd);
 
-        List<String> labelPath = Arrays.asList(cmd.labels()[0].split(" "));
-        blade.commandTree().addCommand(labelPath, cmd);
-
         for (String label : cmd.labels()) {
-            labelPath = Arrays.asList(label.split(" "));
-            blade.commandTree().addCommand(labelPath, cmd);
+            List<String> path = Arrays.asList(label.split(" "));
+            blade.commandTree().addCommand(path, cmd);
+            if (added != null && blade.commandTree().root(path.get(0)).container() == null) {
+                throw new IllegalStateException("Failed to create command container for " + label);
+            }
         }
 
         return true;
@@ -148,23 +201,21 @@ public class CommandRegistrar {
                                  @NotNull Method method) {
         blade.platform().checkRegistrationThread();
 
-        Command command = mustGetAnnotation(method, Command.class);
-
-        String[] labels = command.value();
-        labels = Arrays.stream(labels).map(String::toLowerCase).toArray(String[]::new);
-
         // Method instances are re-created on every reflective lookup, so compare with equals.
-        BladeCommand cmd = blade.commands().stream().filter(
-                c -> c.instance() == instance && c.method().equals(method))
-            .findFirst().orElse(null);
-        if (cmd == null) return;
+        blade.commands().stream()
+            .filter(c -> c.instance() == instance && c.method().equals(method))
+            .findFirst().ifPresent(this::unregisterCommand);
+    }
 
-        blade.commands().remove(cmd);
-
-        for (String label : labels) {
-            List<String> labelPath = Arrays.asList(label.split(" "));
-            blade.commandTree().removeCommand(labelPath, cmd);
+    private boolean unregisterCommand(@NotNull BladeCommand command) {
+        if (!blade.commands().remove(command)) {
+            return false;
         }
+
+        for (String label : command.labels()) {
+            blade.commandTree().removeCommand(Arrays.asList(label.split(" ")), command);
+        }
+        return true;
     }
 
     @ApiStatus.Internal

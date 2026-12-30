@@ -21,6 +21,7 @@ import me.vaperion.blade.bukkit.container.BukkitContainer;
 import me.vaperion.blade.bukkit.context.BukkitSender;
 import me.vaperion.blade.paper.BladePaperPlatform;
 import me.vaperion.blade.tree.CommandTreeNode;
+import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.event.Listener;
 import org.jetbrains.annotations.NotNull;
@@ -113,14 +114,14 @@ public final class BladePaperBrigadier implements Listener {
                 return;
             }
 
-            if (registerLegacy(registrar, node, literal, commandNamespace)) {
+            if (registerLegacy(registrar, node, literal)) {
                 // fallback to old method, only allows passing custom flags
                 return;
             }
 
             // if both methods fail, just use the default register method
             registrar.register(literal);
-            syncRegisteredClientNodes(registrar, commandNamespace, node, literal);
+            syncRegisteredClientNodes(registrar, pluginNamespace(), node, literal);
         });
     }
 
@@ -223,8 +224,7 @@ public final class BladePaperBrigadier implements Listener {
 
     private boolean registerLegacy(@NotNull Commands registrar,
                                    @NotNull CommandTreeNode node,
-                                   @NotNull LiteralCommandNode<CommandSourceStack> literal,
-                                   @NotNull String namespace) {
+                                   @NotNull LiteralCommandNode<CommandSourceStack> literal) {
         if (!LEGACY_SUPPORTED) {
             return false;
         }
@@ -240,7 +240,7 @@ public final class BladePaperBrigadier implements Listener {
                 Set.of(CommandRegistrationFlag.FLATTEN_ALIASES)
             );
 
-            syncRegisteredClientNodes(registrar, namespace, node, literal);
+            syncRegisteredClientNodes(registrar, pluginNamespace(), node, literal);
 
             return true;
         } catch (Throwable ignored) {
@@ -282,6 +282,22 @@ public final class BladePaperBrigadier implements Listener {
         if (registeredNamespaced != null) {
             syncRegisteredClientNode(root, registeredNamespaced,
                 copyLiteral(namespace + ":" + literal.getLiteral(), clientLiteral));
+        }
+
+        if (treeNode.container() instanceof BukkitContainer container) {
+            container.unregisterBrigadier(() -> {
+                registeredRoots.remove(literal.getLiteral().toLowerCase(Locale.ROOT));
+                removeRegisteredNode(root, literal, registeredPlain);
+                removeRegisteredNode(root, literal, registeredNamespaced);
+            });
+        }
+    }
+
+    private void removeRegisteredNode(@NotNull RootCommandNode<CommandSourceStack> root,
+                                      @NotNull LiteralCommandNode<CommandSourceStack> literal,
+                                      @Nullable CommandNode<CommandSourceStack> node) {
+        if (node != null && node.getCommand() == literal.getCommand() && root.getChild(node.getName()) == node) {
+            Bukkit.getCommandMap().getKnownCommands().remove(node.getName());
         }
     }
 
